@@ -1,9 +1,9 @@
-/*! Waste Calendar Card 1.0.0 | MIT License | https://github.com/Cataclysm/waste-calendar-card */
+/*! Waste Calendar Card 1.0.1 | MIT License | https://github.com/Cataclysm/waste-calendar-card */
 // A month-style calendar of waste collection days for Home Assistant dashboards: a few weeks from the start of
 // this week, every collection day tinted in its bin's colour, and the next collection in the header.
 // One file, no build step, no dependencies.
 (() => {
-  const VERSION = '1.0.0';
+  const VERSION = '1.0.1';
   const TAG = 'waste-calendar-card';
 
   // ---- texts: English and German built in, every other language uses English ---------------------------------
@@ -43,12 +43,15 @@
     if (typeof v !== 'string') return null;
     const s = v.trim();
     if (ISO_DAY.test(s)) return s;
-    if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(s)) { const d = new Date(s); return isNaN(d) ? null : dayKey(d); }
+    if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(s)) { const d = new Date(s.replace(' ', 'T')); return isNaN(d) ? null : dayKey(d); }
     return null;
   };
   const fromKey = k => { const [, y, m, d] = ISO_DAY.exec(k); return new Date(+y, +m - 1, +d); };
   const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
   const todayStart = () => { const d = new Date(Date.now()); d.setHours(0, 0, 0, 0); return d; };
+  // what a failed request says: HA rejects with {error, status_code, body: {message}}, not with an Error
+  const errText = e => String((e && (e.message || e.body?.message || e.error)) || e);
+  const REFRESH = 30 * 60e3, RETRY = 60e3;
 
   // Days of one bin from a sensor's state object. Supported shapes (all common waste integrations):
   //  - attributes whose keys are days: {"2027-01-12": "Residual waste", ...}  (Waste Collection Schedule, "upcoming")
@@ -150,14 +153,15 @@ ha-card { padding:14px 16px; -webkit-backdrop-filter:var(--ha-card-backdrop-filt
     const weeks = config.weeks ?? 5;
     if (!Number.isInteger(weeks) || weeks < 1 || weeks > 12) throw new Error(`${TAG}: ${tr(lang, 'weeks')}`);
     const bins = config.bins.map((b, i) => {
-      if (!b || (typeof b.entity !== 'string' && typeof b.calendar !== 'string')) throw new Error(`${TAG}: ${tr(lang, 'source', {i: i + 1})}`);
+      const id = k => (b && typeof b[k] === 'string' && b[k].trim()) || null, entity = id('entity'), calendar = entity ? null : id('calendar');
+      if (!entity && !calendar) throw new Error(`${TAG}: ${tr(lang, 'source', {i: i + 1})}`);
       let match = null;
       if (b.match != null && b.match !== '') {
         try { match = new RegExp(String(b.match), 'i'); } catch (e) { throw new Error(`${TAG}: ${tr(lang, 'match', {i: i + 1})}`); }
       }
       const tint = Number(b.tint ?? 32);
       return {
-        name: b.name != null ? String(b.name) : null, entity: b.entity || null, calendar: b.calendar || null, match,
+        name: b.name != null ? String(b.name) : null, entity, calendar, match,
         icon: typeof b.icon === 'string' ? b.icon : null, color: safeColor(b.color) || PALETTE[i % PALETTE.length],
         tint: Math.min(100, Math.max(0, isFinite(tint) ? tint : 32)),
       };
@@ -187,8 +191,7 @@ ha-card { padding:14px 16px; -webkit-backdrop-filter:var(--ha-card-backdrop-filt
 
     setConfig(config) {
       this._cfg = normalize(config);
-      this._raw = config;
-      this._sig = null;
+      for (const id of Object.keys(this._events)) if (!this._cfg.bins.some(b => b.calendar === id)) delete this._events[id];
       if (this._hass) this._render();
     }
 
@@ -196,19 +199,35 @@ ha-card { padding:14px 16px; -webkit-backdrop-filter:var(--ha-card-backdrop-filt
       const first = !this._hass;
       this._hass = hass;
       if (first) this._schedule();
-      this._render();
+      if (this._changed()) this._render();
     }
     get hass() { return this._hass; }
 
-    connectedCallback() { this._schedule(); if (this._hass) { this._sig = null; this._render(); } }
+    // HA hands over a new hass with every state change of the house: go on only when something this card shows is new
+    _changed() {
+      const cfg = this._cfg, h = this._hass;
+      if (!cfg) return false;
+      const seen = [dayKey(new Date(Date.now())), h.locale, h.language, h.themes?.darkMode, cfg.next_entity && h.states[cfg.next_entity],
+        ...cfg.bins.map(b => h.states[b.entity || b.calendar])];
+      const same = this._seen && this._seen.length === seen.length && seen.every((v, i) => v === this._seen[i]);
+      this._seen = seen;
+      return !same;
+    }
+
+    connectedCallback() { this._schedule(); if (this._hass) this._render(); }
     disconnectedCallback() { clearTimeout(this._timer); this._timer = null; }
 
-    // redraw just after midnight (today moves on) and every 30 minutes (calendar sources refresh)
+    // redraw just after midnight (today moves on) and every 30 minutes (calendar sources refresh), a minute after a failed request
     _schedule() {
       clearTimeout(this._timer);
-      const now = new Date(Date.now()), mid = addDays(todayStart(), 1);
-      const ms = Math.max(1000, Math.min(mid - now + 1000, 30 * 60 * 1000));
-      this._timer = setTimeout(() => { this._timer = null; if (!this.isConnected) return; this._sig = null; this._render(); this._schedule(); }, ms);
+      const cals = Object.values(this._events), wait = cals.some(c => c.err) ? RETRY : REFRESH;
+      const ms = Math.max(1000, Math.min(addDays(todayStart(), 1) - Date.now() + 1000, wait));
+      this._timer = setTimeout(() => {
+        this._timer = null;
+        if (!this.isConnected) return;
+        for (const c of cals) if (c.err || Date.now() - c.at > REFRESH - RETRY) c.at = 0;
+        this._render(); this._schedule();
+      }, ms);
     }
 
     // the days of each bin within [from, to]
@@ -222,14 +241,14 @@ ha-card { padding:14px 16px; -webkit-backdrop-filter:var(--ha-card-backdrop-filt
 
     _calendar(id, from, to) {
       const c = this._events[id] || (this._events[id] = {events: []});
-      const f = dayKey(from), t = dayKey(to), stale = !c.at || Date.now() - c.at > 30 * 60 * 1000;
+      const f = dayKey(from), t = dayKey(to), stale = !c.at || Date.now() - c.at > REFRESH;
       if (!c.busy && (c.from !== f || c.to !== t || stale) && this._hass && this._hass.callApi) {
         c.busy = true;
         const start = from.toISOString(), end = addDays(to, 1).toISOString();
         this._hass.callApi('GET', `calendars/${encodeURIComponent(id)}?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`)
           .then(ev => { Object.assign(c, {events: Array.isArray(ev) ? ev : [], from: f, to: t, at: Date.now(), err: null}); })
-          .catch(e => { Object.assign(c, {from: f, to: t, at: Date.now(), err: String(e && (e.message || e.body?.message) || e)}); })
-          .finally(() => { c.busy = false; this._sig = null; this._render(); });
+          .catch(e => { Object.assign(c, {from: f, to: t, at: Date.now(), err: errText(e)}); })
+          .finally(() => { c.busy = false; this._render(); if (this.isConnected) this._schedule(); });
       }
       return c.events;
     }
@@ -242,11 +261,6 @@ ha-card { padding:14px 16px; -webkit-backdrop-filter:var(--ha-card-backdrop-filt
       const start = addDays(today, -((today.getDay() - fd + 7) % 7)), end = addDays(start, cfg.weeks * 7 - 1);
       // look ahead past the grid for the header's "next" (a bin may be collected only every few weeks)
       const days = this._days(start, addDays(end, 60));
-      // skip the redraw when nothing it shows has changed
-      const sig = JSON.stringify([dayKey(today), lang, fd, days.map(s => [...s].sort()),
-        cfg.bins.map(b => (b.entity ? h.states[b.entity]?.state : this._events[b.calendar]?.err) ?? null), cfg.next_entity && h.states[cfg.next_entity]?.state, h.themes?.darkMode]);
-      if (sig === this._sig) return;
-      this._sig = sig;
 
       const T = (k, v) => tr(lang, k, v);
       const name = (b, i) => b.name ?? h.states[b.entity || b.calendar]?.attributes?.friendly_name ?? (b.entity || b.calendar);
@@ -289,8 +303,7 @@ ha-card { padding:14px 16px; -webkit-backdrop-filter:var(--ha-card-backdrop-filt
         const text = next ? T('next', {name: name(next.b, next.i), when: when(next.n)}) : T('none');
         meta = `<span class="m"${target ? ` data-e="${esc(target)}"` : ''}>${esc(text)}</span>`;
       }
-      const missing = cfg.bins.filter(b => b.entity && !h.states[b.entity]).map(b => b.entity)
-        .concat(cfg.bins.filter(b => b.calendar && !h.states[b.calendar]).map(b => b.calendar));
+      const missing = cfg.bins.map(src).filter(id => !h.states[id]);
       const errs = [...new Set(cfg.bins.filter(b => b.calendar && this._events[b.calendar]?.err).map(b => `${b.calendar}: ${this._events[b.calendar].err}`))];
       const warn = missing.length || errs.length ? `<div class="warn">${esc([missing.length ? T('missing', {id: [...new Set(missing)].join(', ')}) : '', ...errs].filter(Boolean).join(' · '))}</div>` : '';
       const hdr = cfg.title === false && !meta ? ''

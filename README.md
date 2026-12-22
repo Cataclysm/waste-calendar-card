@@ -86,7 +86,7 @@ bins:
 ```
 
 The card reads the calendar for the weeks it shows plus 60 days (for the header's next collection) and reloads it
-every 30 minutes.
+every 30 minutes, or a minute after a failed request.
 
 ### Other sensors
 

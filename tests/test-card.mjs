@@ -1,4 +1,5 @@
 // The calendar grid, its look classes, the header and the texts (sensor sources)
+import fs from 'fs';
 import {setup, card, cells, at, ok, done, load} from './setup.mjs';
 
 const WCS = {  // Waste Collection Schedule "upcoming" sensors: one attribute per day; made-up dates
@@ -14,7 +15,7 @@ const BINS = [
 let {hass} = setup({lang: 'de', states: WCS});
 await load();
 const C = customElements.get('waste-calendar-card');
-ok(!!C && C.VERSION === '1.0.0', 'element is defined');
+ok(!!C && C.VERSION === JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url))).version, 'element is defined, one version number everywhere');
 
 let c = await card({type: 'custom:waste-calendar-card', bins: BINS}, hass);
 const sr = c.shadowRoot;
@@ -55,6 +56,13 @@ ok(opened === 'sensor.residual', 'click on the header opens the next bin');
 const before = sr.querySelector('ha-card');
 c.hass = {...hass, states: {...hass.states, 'light.other': {state: 'on', attributes: {}}}};
 ok(sr.querySelector('ha-card') === before, 'unrelated state changes do not redraw');
+let reads = 0;
+const watched = {...hass, states: {...hass.states, 'sensor.residual': {state: '2', get attributes() { reads++; return WCS['sensor.residual'][1]; }}}};
+c.hass = watched; const first = reads;
+for (let i = 0; i < 100; i++) c.hass = {...watched, states: {...watched.states, 'light.other': {state: String(i), attributes: {}}}};
+ok(first > 0 && reads === first, 'unrelated state changes do not even read the schedule', [first, reads]);
+c.hass = {...hass, states: {...hass.states, 'sensor.recycling': {...hass.states['sensor.recycling'], attributes: {...hass.states['sensor.recycling'].attributes, icon: 'mdi:x'}}}};
+ok(sr.querySelector('.hdr .m').textContent === 'nächster: Restabfall morgen', 'back to the first schedule', sr.querySelector('.hdr .m').textContent);
 c.hass = {...hass, states: {...hass.states, 'sensor.residual': {state: '1', attributes: {'2027-03-17': 'x'}}}};
 ok(sr.querySelector('ha-card') !== before && sr.querySelector('.hdr .m').textContent === 'nächster: Restabfall heute', 'a schedule change redraws ("heute")');
 
@@ -79,6 +87,7 @@ ok(c.shadowRoot.querySelector('.warn').textContent === 'Entity not available: se
 const err = cfg => { try { document.createElement('waste-calendar-card').setConfig(cfg); return ''; } catch (e) { return e.message; } };
 ok(err({}) === 'waste-calendar-card: "bins" must be a list with at least one bin', 'error: no bins', err({}));
 ok(err({bins: [{name: 'x'}]}) === 'waste-calendar-card: bin 1 needs "entity" (a sensor) or "calendar" (a calendar entity)', 'error: bin without source');
+ok(err({bins: [{entity: ''}]}).includes('bin 1 needs') && err({bins: [{entity: 'sensor.a', calendar: 'calendar.b'}]}) === '', 'error: an empty source; an entity wins over a calendar');
 ok(err({weeks: 0, bins: [{entity: 'sensor.a'}]}).includes('"weeks"'), 'error: weeks out of range');
 ok(err({bins: [{entity: 'sensor.a', match: '('}]}).includes('"match"'), 'error: bad regular expression');
 c.setConfig({bins: [{name: '<b>x</b>', entity: 'sensor.paper', color: 'red;}</style><script>', icon: '"><img>'}]});
