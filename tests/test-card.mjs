@@ -100,4 +100,19 @@ ok(stub.bins.length === 1 && stub.bins[0].entity === 'sensor.paper', 'stub confi
 const stub2 = C.getStubConfig({states: {}, entities: {}, locale: {language: 'de'}});
 ok(stub2.bins.length === 3 && stub2.bins[0].name === 'Restabfall', 'stub config without sensors: German placeholders');
 ok(c.getGridOptions().columns === 6 && c.getCardSize() > 2, 'size hints for sections and masonry');
+
+// inside a box that shows headers (custom:dash-stack): the box gets the header, the card draws none
+const box = document.body.appendChild(document.createElement('div'));
+let head = null, answer = true;
+box.addEventListener('dash-header', ev => { head = ev.detail; if (answer) ev.preventDefault(); });
+const inBox = document.createElement('waste-calendar-card');
+inBox.setConfig({title: 'Bins', bins: [{name: 'Paper', entity: 'sensor.paper'}], next_entity: 'sensor.next'}); inBox.hass = hass;
+ok(!!inBox.shadowRoot.querySelector('.hdr'), 'not on the page yet: its own header');
+box.append(inBox);
+ok(head?.name === 'Bins' && head.icon === 'mdi:trash-can-outline' && /Paper/.test(head.text) && head.tap_action.entity === 'sensor.next', 'in a box: the box gets title, icon and the next collection', head);
+ok(!inBox.shadowRoot.querySelector('.hdr') && !!inBox.shadowRoot.querySelector('ha-card.in-box .cal'), 'and the card draws no header of its own');
+inBox.setConfig({title: false, show_next: false, bins: [{entity: 'sensor.paper'}]});
+ok(!('name' in head) && !('icon' in head) && head.text === '', 'title off: the box keeps its own title', head);
+answer = false; inBox.setConfig({title: 'Bins', bins: [{entity: 'sensor.paper'}]});
+ok(!!inBox.shadowRoot.querySelector('.hdr') && !inBox.shadowRoot.querySelector('.in-box'), 'nobody answers: its own header again');
 done('test-card');
