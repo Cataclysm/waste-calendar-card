@@ -3,7 +3,7 @@
 // this week, every collection day tinted in its bin's colour, and the next collection in the header.
 // One file, no build step, no dependencies.
 (() => {
-  const VERSION = '1.0.1';
+  const VERSION = '1.1.0';
   const TAG = 'waste-calendar-card';
 
   // ---- texts: English and German built in, every other language uses English ---------------------------------
@@ -114,6 +114,8 @@
   const CSS = `
 :host { display:block; --wc-base:var(--waste-calendar-base, var(--ha-card-background, var(--card-background-color, #1c1c1c))); --wc-light:var(--waste-calendar-light, var(--primary-text-color, #fff)); }
 ha-card { padding:14px 16px; -webkit-backdrop-filter:var(--ha-card-backdrop-filter, none); backdrop-filter:var(--ha-card-backdrop-filter, none); }
+ha-card.in-box { padding-top:10px; --wc-base:var(--waste-calendar-base, var(--card-background-color, #1c1c1c)); }   /* the header is the box's, and the card itself has no background there */
+.in-box .cal { margin-top:0; }
 .hdr { display:flex; align-items:center; gap:10px; margin-bottom:10px; min-height:32px; }
 .hdr ha-icon { --mdc-icon-size:22px; color:var(--secondary-text-color); }
 .hdr .t { flex:1 0 auto; font-size:18px; color:var(--primary-text-color); }
@@ -293,22 +295,26 @@ ha-card { padding:14px 16px; -webkit-backdrop-filter:var(--ha-card-backdrop-filt
         return `<span class="wd${we.has(d.getDay()) ? ' we' : ''}">${esc(clean(wdFmt.format(d)))}</span>`; }).join('');
 
       // header: the soonest collection of any bin
-      let meta = '';
+      let next = null, text = '', target = null;
       if (cfg.show_next) {
         const tk = dayKey(today);
-        const next = cfg.bins.map((b, i) => { const k = [...days[i]].filter(x => x >= tk).sort()[0];
+        next = cfg.bins.map((b, i) => { const k = [...days[i]].filter(x => x >= tk).sort()[0];
           return k ? {i, b, n: Math.round((fromKey(k) - today) / 864e5)} : null; }).filter(Boolean).sort((a, b) => a.n - b.n || a.i - b.i)[0];
         const when = n => n === 0 ? T('today') : n === 1 ? T('tomorrow') : T('inDays', {n});
-        const target = cfg.next_entity || (next && src(next.b));
-        const text = next ? T('next', {name: name(next.b, next.i), when: when(next.n)}) : T('none');
-        meta = `<span class="m"${target ? ` data-e="${esc(target)}"` : ''}>${esc(text)}</span>`;
+        target = cfg.next_entity || (next && src(next.b));
+        text = next ? T('next', {name: name(next.b, next.i), when: when(next.n)}) : T('none');
       }
+      // inside a box with a header of its own (custom:dash-stack, https://github.com/Cataclysm/dash-popup) the box shows it: it
+      // answers the event with preventDefault(). Without a box nobody answers, and the card draws the header itself
+      const own = cfg.title === false, title = cfg.title ?? T('title');
+      const boxed = this.isConnected && !this.dispatchEvent(new CustomEvent('dash-header', {bubbles: true, composed: true, cancelable: true, detail: {
+        ...(own ? {} : {name: title, icon: cfg.icon}), text, ...(target ? {tap_action: {action: 'more-info', entity: target}} : {})}}));
       const missing = cfg.bins.map(src).filter(id => !h.states[id]);
       const errs = [...new Set(cfg.bins.filter(b => b.calendar && this._events[b.calendar]?.err).map(b => `${b.calendar}: ${this._events[b.calendar].err}`))];
       const warn = missing.length || errs.length ? `<div class="warn">${esc([missing.length ? T('missing', {id: [...new Set(missing)].join(', ')}) : '', ...errs].filter(Boolean).join(' · '))}</div>` : '';
-      const hdr = cfg.title === false && !meta ? ''
-        : `<div class="hdr">${cfg.title === false ? '' : `<ha-icon icon="${esc(cfg.icon)}"></ha-icon><span class="t">${esc(cfg.title ?? T('title'))}</span>`}${meta}</div>`;
-      this.shadowRoot.innerHTML = `<style>${CSS}</style><ha-card class="${h.themes?.darkMode === false ? 'light' : 'dark'}">${hdr}${warn}<div class="cal">${heads}${cells.join('')}</div></ha-card>`;
+      const hdr = boxed || (own && !text) ? ''
+        : `<div class="hdr">${own ? '' : `<ha-icon icon="${esc(cfg.icon)}"></ha-icon><span class="t">${esc(title)}</span>`}${text ? `<span class="m"${target ? ` data-e="${esc(target)}"` : ''}>${esc(text)}</span>` : ''}</div>`;
+      this.shadowRoot.innerHTML = `<style>${CSS}</style><ha-card class="${h.themes?.darkMode === false ? 'light' : 'dark'}${boxed ? ' in-box' : ''}">${hdr}${warn}<div class="cal">${heads}${cells.join('')}</div></ha-card>`;
     }
 
     getCardSize() { return 2 + Math.ceil(this._cfg ? this._cfg.weeks / 2 : 3); }

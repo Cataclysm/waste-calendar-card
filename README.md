@@ -122,6 +122,11 @@ Each bin:
 | `color` | a built-in palette | Any CSS colour, including theme variables such as `var(--red-color)`. |
 | `tint` | `32` | How strongly a collection day is tinted, in percent. |
 
+### In a box
+
+Inside a `custom:dash-stack` of [Dash Pop-up](https://github.com/Cataclysm/dash-popup) (1.2.0 or later) the box shows the
+header, so the calendar and other cards can share one frame. With `title: false` the box keeps its own name and icon.
+
 ### Theme variables
 
 | Variable | Default | Description |
