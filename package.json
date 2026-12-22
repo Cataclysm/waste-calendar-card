@@ -1,0 +1,14 @@
+{
+  "name": "waste-calendar-card",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Waste collection days as a small calendar card for Home Assistant dashboards",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "test": "node tests/test-card.mjs && node tests/test-sources.mjs"
+  },
+  "devDependencies": {
+    "jsdom": "^26.0.0"
+  }
+}
