@@ -17,6 +17,7 @@ week, tints every collection day in its bin's colour and puts the next collectio
 - Follows your theme (light and dark) and Home Assistant's first day of the week.
 - English and German texts built in, other languages use English. Weekday and month names follow Home Assistant's
   language.
+- Visual editor for every option, in English and German.
 - One JavaScript file, no build step, no dependencies.
 
 <!-- ha-marketplace:exclude-start -->
