@@ -105,11 +105,6 @@
     return new Set(w && Array.isArray(w.weekend) ? w.weekend.map(d => d % 7) : [6, 0]);
   }
 
-  // ---- styles ------------------------------------------------------------------------------------------------
-  // Theme variables (all optional):
-  //  --waste-calendar-base   the colour the day boxes are mixed from (default: the card background)
-  //  --waste-calendar-light  the colour mixed in to lighten them (default: the primary text colour)
-  //  --waste-calendar-later  brightness of the normal days of a later month (default .75, light themes .94)
   // bring the DOM below `a` in line with `b`, touching only what differs
   function morph(a, b) {
     const A = [...a.childNodes], B = [...b.childNodes];
@@ -125,6 +120,11 @@
     for (const o of A.slice(B.length)) o.remove();
   }
 
+  // ---- styles ------------------------------------------------------------------------------------------------
+  // Theme variables (all optional):
+  //  --waste-calendar-base   the colour the day boxes are mixed from (default: the card background)
+  //  --waste-calendar-light  the colour mixed in to lighten them (default: the primary text colour)
+  //  --waste-calendar-later  brightness of the normal days of a later month (default .75, light themes .94)
   const LABEL = 'font-size:11px; font-weight:700; letter-spacing:.1em; line-height:13px; text-transform:uppercase; color:color-mix(in srgb, var(--primary-text-color) 78%, transparent);';
   const CSS = `
 :host { display:block; --wc-base:var(--waste-calendar-base, var(--ha-card-background, var(--card-background-color, #1c1c1c))); --wc-light:var(--waste-calendar-light, var(--primary-text-color, #fff)); }
