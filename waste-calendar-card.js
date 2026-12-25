@@ -10,14 +10,14 @@
   const TEXT = {
     en: {
       title: 'Waste collection', next: 'next: {name} {when}', today: 'today', tomorrow: 'tomorrow', inDays: 'in {n} days',
-      none: 'no dates', bins: '"bins" must be a list with at least one bin',
+      none: 'no dates', offline: 'offline', bins: '"bins" must be a list with at least one bin',
       source: 'bin {i} needs "entity" (a sensor) or "calendar" (a calendar entity)',
       weeks: '"weeks" must be a whole number from 1 to 12', match: 'bin {i}: "match" is not a valid regular expression',
       missing: 'Entity not available: {id}', residual: 'Residual waste', recycling: 'Recycling', paper: 'Paper',
     },
     de: {
       title: 'Abfuhrtermine', next: 'nächster: {name} {when}', today: 'heute', tomorrow: 'morgen', inDays: 'in {n} Tagen',
-      none: 'keine Termine', bins: '„bins“ muss eine Liste mit mindestens einer Tonne sein',
+      none: 'keine Termine', offline: 'offline', bins: '„bins“ muss eine Liste mit mindestens einer Tonne sein',
       source: 'Tonne {i} braucht „entity“ (einen Sensor) oder „calendar“ (eine Kalender-Entität)',
       weeks: '„weeks“ muss eine ganze Zahl von 1 bis 12 sein', match: 'Tonne {i}: „match“ ist kein gültiger regulärer Ausdruck',
       missing: 'Entität nicht verfügbar: {id}', residual: 'Restabfall', recycling: 'Gelbe Tonne', paper: 'Papiertonne',
@@ -110,6 +110,21 @@
   //  --waste-calendar-base   the colour the day boxes are mixed from (default: the card background)
   //  --waste-calendar-light  the colour mixed in to lighten them (default: the primary text colour)
   //  --waste-calendar-later  brightness of the normal days of a later month (default .75, light themes .94)
+  // bring the DOM below `a` in line with `b`, touching only what differs
+  function morph(a, b) {
+    const A = [...a.childNodes], B = [...b.childNodes];
+    B.forEach((n, i) => {
+      const o = A[i];
+      if (!o) { a.appendChild(n); return; }
+      if (o.nodeType !== n.nodeType || o.nodeName !== n.nodeName) { a.replaceChild(n, o); return; }
+      if (o.nodeType !== 1) { if (o.nodeValue !== n.nodeValue) o.nodeValue = n.nodeValue; return; }
+      for (const {name} of [...o.attributes]) if (!n.hasAttribute(name)) o.removeAttribute(name);
+      for (const {name, value} of [...n.attributes]) if (o.getAttribute(name) !== value) o.setAttribute(name, value);
+      morph(o, n);
+    });
+    for (const o of A.slice(B.length)) o.remove();
+  }
+
   const LABEL = 'font-size:11px; font-weight:700; letter-spacing:.1em; line-height:13px; text-transform:uppercase; color:color-mix(in srgb, var(--primary-text-color) 78%, transparent);';
   const CSS = `
 :host { display:block; --wc-base:var(--waste-calendar-base, var(--ha-card-background, var(--card-background-color, #1c1c1c))); --wc-light:var(--waste-calendar-light, var(--primary-text-color, #fff)); }
@@ -302,7 +317,7 @@ ha-card.in-box { padding-top:10px; --wc-base:var(--waste-calendar-base, var(--ca
           return k ? {i, b, n: Math.round((fromKey(k) - today) / 864e5)} : null; }).filter(Boolean).sort((a, b) => a.n - b.n || a.i - b.i)[0];
         const when = n => n === 0 ? T('today') : n === 1 ? T('tomorrow') : T('inDays', {n});
         target = cfg.next_entity || (next && src(next.b));
-        text = next ? T('next', {name: name(next.b, next.i), when: when(next.n)}) : T('none');
+        text = next ? T('next', {name: name(next.b, next.i), when: when(next.n)}) : T(cfg.bins.every(b => ['unavailable', 'unknown'].includes(h.states[src(b)]?.state)) ? 'offline' : 'none');
       }
       // inside a box with a header of its own (custom:dash-stack, https://github.com/Cataclysm/dash-popup) the box shows it: it
       // answers the event with preventDefault(). Without a box nobody answers, and the card draws the header itself
@@ -314,7 +329,9 @@ ha-card.in-box { padding-top:10px; --wc-base:var(--waste-calendar-base, var(--ca
       const warn = missing.length || errs.length ? `<div class="warn">${esc([missing.length ? T('missing', {id: [...new Set(missing)].join(', ')}) : '', ...errs].filter(Boolean).join(' · '))}</div>` : '';
       const hdr = boxed || (own && !text) ? ''
         : `<div class="hdr">${own ? '' : `<ha-icon icon="${esc(cfg.icon)}"></ha-icon><span class="t">${esc(title)}</span>`}${text ? `<span class="m"${target ? ` data-e="${esc(target)}"` : ''}>${esc(text)}</span>` : ''}</div>`;
-      this.shadowRoot.innerHTML = `<style>${CSS}</style><ha-card class="${h.themes?.darkMode === false ? 'light' : 'dark'}${boxed ? ' in-box' : ''}">${hdr}${warn}<div class="cal">${heads}${cells.join('')}</div></ha-card>`;
+      const t = document.createElement('template');
+      t.innerHTML = `<style>${CSS}</style><ha-card class="${h.themes?.darkMode === false ? 'light' : 'dark'}${boxed ? ' in-box' : ''}">${hdr}${warn}<div class="cal">${heads}${cells.join('')}</div></ha-card>`;
+      morph(this.shadowRoot, t.content);      // only what is new is touched: the icons do not blink
     }
 
     getCardSize() { return 2 + Math.ceil(this._cfg ? this._cfg.weeks / 2 : 3); }
