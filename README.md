@@ -12,6 +12,7 @@ week, tints every collection day in its bin's colour and puts the next collectio
 - Any number of bins, each with its own name, icon, colour and source. Several bins on one day share the cell.
 - Today is lighter with a thin border, past days fade, working days are a little lighter than the weekend, and the
   normal days of next month are darker while its collection days keep their full colour.
+- When no source answers, the header says so (offline), instead of an empty calendar that looks fine.
 - Hover a collection day for the bin names; click it for the entity's details.
 - Follows your theme (light and dark) and Home Assistant's first day of the week.
 - English and German texts built in, other languages use English. Weekday and month names follow Home Assistant's
@@ -144,6 +145,9 @@ npm test
 ```
 
 The tests run the card in [jsdom](https://github.com/jsdom/jsdom) with a fake Home Assistant and a fixed date.
+
+`tests/test-design.mjs` checks the design rules these cards share with the other Cataclysm cards: one type scale, colours from
+the theme with a default, clickable things that light up under the pointer, nothing nudged into place by pixels.
 
 ## Licence
 
